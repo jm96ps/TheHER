@@ -1,3 +1,34 @@
+---
+title: 'TheHER: An open-source web application for kinetic analysis of the hydrogen evolution reaction'
+tags:
+  - Python
+  - electrochemistry
+  - electrocatalysis
+  - hydrogen evolution reaction
+  - kinetics
+  - curve fitting
+authors:
+  - name: James Mario Portela e Silva
+    orcid: 0000-0002-3271-1478
+    affiliation: 1
+  - name: Edson Antonio Ticianalli
+    orcid: 0000-0003-3432-279
+    affiliation: 1
+  - name:Alan Massayuki Perdízio Sakita
+    orcid: 0000-0001-6992-9334
+    affiliation: 1
+  - name: Amanda C. Garcia
+    orcid: 0000-0002-0242-9244
+    affiliation: 2
+  
+affiliations:
+ - name: Instituto de Química de São Carlos / Universidade de São Paulo, Brazil
+   index: 1
+  - name:  Van 't Hoff Institute for Molecular Sciences / University of Amsterdam, Netherlands
+   index: 2
+date: 29 September 2026
+bibliography: paper.bib
+---
 # Summary
 
 TheHER is an open-source web application designed to process hydrogen evolution reaction (HER) data to extract fundamental kinetic information. With just a few clicks, it delivers a comprehensive bundle of information from HER measurements, providing a general view of the reaction pathway. It accomplishes this by fitting polarization curves using the formalisms of well-established HER reaction mechanisms to determine the chemical kinetic rate constants. To evaluate the quality of the fit, in addition to statistical metrics, TheHER simultaneously plots the polarization fitting curves alongside the hydrogen coverage ($\theta_H$) versus potential and the rolling Tafel slope versus potential. This integrated view allows for simultaneous analysis of the fitted parameters and their derived dependent functions. It is aimed not only at experimental researchers seeking deep kinetic analysis of HER systems but also serves as a valuable educational tool in electrochemistry and related academic courses.
