@@ -359,7 +359,7 @@ class HydrogenFitting:
     """
     # Hydrogen coverage - Volmer-Heyrovsky mechanism    
     
-    def theta_volmer_heyrovsky(self, x, k1, k1r, k2, k2r, bbv, bbh, strict=True):
+    def _theta_volmer_heyrovsky(self, x, k1, k1r, k2, k2r, bbv, bbh, strict=True):
         #Compute surface coverage for Volmer-Heyrovsky mechanism using Lasia Eq. (68)-(69)
         x = np.asarray(x, dtype=float)
         u = self.f1 * x
@@ -609,6 +609,7 @@ class HydrogenFitting:
 
         her_model = Model(model_func, independent_vars=["x"])
         candidates = []
+        last_error = None
         n_starts = max(1, int(n_starts))
 
         for _ in range(n_starts):
@@ -627,7 +628,8 @@ class HydrogenFitting:
                         max_nfev=int(max_nfev_global),
                     )
                     local_start = global_result.params
-                except Exception:
+                except Exception as e:
+                    last_error = e
                     # Retain the log-random start and permit the local fit to try it.
                     local_start = initial_params
 
@@ -654,15 +656,19 @@ class HydrogenFitting:
                 )
                 if np.isfinite(local_result.chisqr):
                     candidates.append(local_result)
-            except Exception:
+            except Exception as e:
+                last_error = e
                 continue
 
         if not candidates:
-            raise RuntimeError(
+            error_msg = (
                 "All fitting attempts failed. Check units, parameter ranges, "
                 "mechanism validity, and whether the experimental interval is "
                 "compatible with the steady-state HER model."
             )
+            if last_error:
+                raise RuntimeError(f"{error_msg} Last error: {str(last_error)}") from last_error
+            raise RuntimeError(error_msg)
 
         self.result_model = min(candidates, key=lambda result: result.chisqr)
         self._fit_metadata = {

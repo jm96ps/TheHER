@@ -1,0 +1,24 @@
+[[Model]]
+    Model(model_func)
+[[Fit Statistics]]
+    # fitting method   = least_squares
+    # function evals   = 152
+    # data points      = 81
+    # variables        = 4
+    chi-square         = 131.897602
+    reduced chi-square = 1.71295587
+    Akaike info crit   = 47.4937146
+    Bayesian info crit = 57.0715112
+    R-squared          = 0.99470843
+##  Warning: uncertainties could not be estimated:
+[[Variables]]
+    log_k1:  -19.5039604 (init = -20.52121)
+    k1:       3.3848e-09 == 'exp(log_k1)'
+    log_k1r: -45.0189842 (init = -26.75107)
+    k1r:      2.8087e-20 == 'exp(log_k1r)'
+    log_k2:  -14.7041327 (init = -11.94369)
+    k2:       4.1122e-07 == 'exp(log_k2)'
+    log_k2r: -7.56220537 (init = -4.632153)
+    k2r:      5.1973e-04 == 'exp(log_k2r)'
+    bbv:      0.5 (fixed)
+    bbh:      0.5 (fixed)
