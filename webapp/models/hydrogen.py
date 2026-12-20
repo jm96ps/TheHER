@@ -99,6 +99,69 @@ class HydrogenFitting:
         potential_col=1,
         current_units="A",
     ):
+        """Initialize the HER kinetic fitter and preprocess experimental data.
+
+        Loads a two-column current-potential file, normalizes current by
+        electrode area, applies ohmic drop ($iR$) and reference-electrode / pH
+        potential corrections (RHE conversion), and optionally filters the data
+        to a potential window.
+
+        Parameters
+        ----------
+        file_path : str or os.PathLike
+            Path to a delimited text/CSV file containing experimental LSV data.
+        area_electrode : float, optional
+            Geometric or electrochemically active electrode area in cm^2.
+            Defaults to ``1.0`` if ``None`` or non-positive.
+        ohmic_drop : float, default=0.0
+            Uncompensated solution resistance (Ohms) used for $iR$ correction:
+            ``E_corr = E_raw - I_raw * ohmic_drop + ref_correction``.
+        ref_correction : float, optional
+            Explicit additive potential offset (V). When ``None``, computed as
+            ``ref_potential + (2.302585 * R * T / F) * pH``.
+        ref_potential : float, optional
+            Reference electrode potential vs. SHE (V).
+        pH : float, optional
+            Electrolyte pH used for RHE conversion when ``ref_correction`` is
+            not provided.
+        temperature : float, default=298.15
+            Absolute temperature in Kelvin.
+        gas_constant : float, default=8.314462618
+            Molar gas constant $R$ in J mol^-1 K^-1.
+        potential_min, potential_max : float, optional
+            Lower and upper bounds (V) for filtering the corrected potential
+            interval before fitting.
+        bbv_initial, bbh_initial : float, default=0.5
+            Initial symmetry factors for the Volmer ($\\beta_V$) and Heyrovsky
+            ($\\beta_H$) electrochemical steps.
+        vary_bbv, vary_bbh : bool, default=False
+            Whether to optimize $\\beta_V$ and $\\beta_H$ during fitting.
+        bbv_min, bbv_max, bbh_min, bbh_max : float, default=(0.0, 1.0)
+            Lower and upper bounds for $\\beta_V$ and $\\beta_H$.
+        k1_initial, k1r_initial, k2_initial, k2r_initial, k3_initial, k3r_initial : float, optional
+            Initial guesses for forward/reverse rate constants (mol cm^-2 s^-1).
+            When ``None``, sampled uniformly in log10-space within bounds.
+        k1_min, k1_max, k1r_min, k1r_max, k2_min, k2_max, k2r_min, k2r_max, k3_min, k3_max, k3r_min, k3r_max : float
+            Positive optimization bounds for each rate constant (default
+            ``1e-20`` to ``1e-2``).
+        vary_k1, vary_k1r, vary_k2, vary_k2r, vary_k3, vary_k3r : bool, default=True
+            Flags controlling whether each independent rate constant varies.
+        delimiter : str, default="auto"
+            Column delimiter passed to pandas (``"auto"`` infers whitespace or
+            punctuation separators automatically).
+        current_col : int, default=2
+            1-based column index for experimental current.
+        potential_col : int, default=1
+            1-based column index for experimental potential.
+        current_units : str, default="A"
+            Label describing input current units.
+
+        Raises
+        ------
+        ValueError
+            If the data file cannot be loaded or contains fewer than two valid
+            numeric rows.
+        """
         self.file_path = file_path
         self.area_electrode = area_electrode
         self.ohmic_drop = self._safe_float(ohmic_drop, 0.0)
@@ -228,9 +291,9 @@ class HydrogenFitting:
         current_raw = np.asarray(self._raw[:, 0], dtype=float)
         potential_raw = np.asarray(self._raw[:, 1], dtype=float)
         
-        area = self._safe_float(self.area_electrode, 1.0)
-        if area <= 0:
-            area = 1.0
+        supplied_area = self._safe_float(self.area_electrode, None)
+        self.use_area = supplied_area is not None and supplied_area > 0
+        area = supplied_area if self.use_area else 1.0
         self.area_electrode = area
         
         self.current_density = current_raw / area
@@ -564,12 +627,63 @@ class HydrogenFitting:
         robust_loss="soft_l1",
         robust_f_scale=1.0,
     ):
-        """Fit HER current-potential data.
+        """Fit HER current-potential data using steady-state kinetic models.
 
-        Rate constants are fitted in log-space. ``differential_evolution`` is
-        used only to locate promising basins; bounded ``least_squares`` gives
-        the final local solution. Set ``use_global_search=False`` and increase
-        ``n_starts`` for faster random multi-start local fitting.
+        Rate constants are optimized internally in natural-log space to enforce
+        positivity across orders of magnitude. When ``use_global_search=True``,
+        ``global_method`` locates promising parameter basins before local
+        refinement with ``fitting_method``.
+
+        Parameters
+        ----------
+        model_type : str, default="Volmer-Heyrovsky"
+            Kinetic mechanism to fit. Accepted values (case-insensitive aliases
+            supported): ``"Volmer-Heyrovsky"`` (``"simplified"``, ``"vh"``),
+            ``"Volmer-Heyrovsky-Irreversible"`` (``"vhi"``),
+            ``"Volmer-Tafel"`` (``"vt"``), or
+            ``"Volmer-Heyrovsky-Tafel"`` (``"full"``, ``"vht"``).
+        fitting_method : str, default="least_squares"
+            Local optimization algorithm passed to ``lmfit.Model.fit``
+            (e.g., ``"least_squares"``, ``"leastsq"``, ``"powell"``,
+            ``"nelder"``).
+        global_method : str, default="differential_evolution"
+            Global search algorithm used when ``use_global_search=True``.
+        use_global_search : bool, default=True
+            If ``True``, run a global search before local refinement for each
+            start. Set to ``False`` with ``n_starts > 1`` for faster random
+            multi-start local optimization.
+        n_starts : int, default=1
+            Number of independent optimization starts; the candidate with the
+            lowest ``chisqr`` is retained.
+        relative_error : float, default=0.03
+            Relative current uncertainty used to construct point-wise fitting
+            weights ``1 / sigma``. Set to ``0.0`` for uniform weights.
+        current_noise : float, default=0.0
+            Absolute current noise floor (A cm^-2) combined in quadrature with
+            the relative uncertainty.
+        max_nfev_global : int, default=30000
+            Maximum function evaluations for the global search stage.
+        max_nfev_local : int, default=20000
+            Maximum function evaluations for the local refinement stage.
+        robust_loss : str, default="soft_l1"
+            Loss function passed to SciPy ``least_squares`` (e.g.,
+            ``"linear"``, ``"soft_l1"``, ``"huber"``, ``"cauchy"``).
+        robust_f_scale : float, default=1.0
+            Soft margin between inlier and outlier residuals for robust losses.
+
+        Returns
+        -------
+        lmfit.model.ModelResult
+            Best-fit ``lmfit`` result object (also stored in
+            ``self.result_model``).
+
+        Raises
+        ------
+        ValueError
+            If potential and current arrays have invalid shapes, non-finite
+            entries, or fewer than three points.
+        RuntimeError
+            If all optimization attempts fail to produce a finite fit.
         """
         norm_model = self._normalize_model_type(model_type)
 
@@ -684,6 +798,15 @@ class HydrogenFitting:
         return self.result_model
 
     def get_results(self):
+        """Return a summary bundle of the most recent fit.
+
+        Returns
+        -------
+        dict or None
+            Dictionary with keys ``"result_model"``, ``"model_type"``,
+            ``"parameters"``, ``"fit_report"``, and ``"fit_metadata"``, or
+            ``None`` if :meth:`fit_data` has not been executed.
+        """
         if self.result_model is None:
             return None
         return {
@@ -695,6 +818,20 @@ class HydrogenFitting:
         }
 
     def get_params_dict(self, include_internal=False):
+        """Return fitted parameter values as a plain dictionary.
+
+        Parameters
+        ----------
+        include_internal : bool, default=False
+            If ``True``, include internal ``log_*`` optimization variables
+            alongside physical rate constants and symmetry factors.
+
+        Returns
+        -------
+        dict[str, float | None] or None
+            Mapping of parameter names to finite float values (or ``None`` if
+            non-finite), or ``None`` if no fit is available.
+        """
         if self.result_model is None:
             return None
         out = {}
@@ -708,6 +845,15 @@ class HydrogenFitting:
         return out
 
     def get_stats(self):
+        """Return goodness-of-fit statistics for the current fit.
+
+        Returns
+        -------
+        dict[str, float | int | None] or None
+            Dictionary containing ``"chisqr"``, ``"redchi"``, ``"aic"``,
+            ``"bic"``, ``"nfree"``, ``"r_squared"``, ``"nvarys"``, and
+            ``"ndata"``, or ``None`` if no fit is available.
+        """
         if self.result_model is None:
             return None
         result = self.result_model
@@ -742,7 +888,29 @@ class HydrogenFitting:
         }
 
     def compute_theta(self, x=None):
-        """Compute fitted theta_H and empty-site coverage."""
+        """Compute steady-state hydrogen coverage and empty-site fraction.
+
+        Parameters
+        ----------
+        x : array_like, optional
+            Potential values (V) at which to evaluate coverage. Defaults to
+            ``self.potential``.
+
+        Returns
+        -------
+        theta_h : numpy.ndarray
+            Fractional surface coverage of adsorbed hydrogen ($\\theta_H$) in
+            ``[0, 1]``.
+        theta_empty : numpy.ndarray
+            Fractional empty surface sites ($1 - \\theta_H$).
+
+        Raises
+        ------
+        ValueError
+            If :meth:`fit_data` has not been run yet.
+        InvalidModelState
+            If the evaluated coverage contains non-finite values.
+        """
         if self.result_model is None:
             raise ValueError("No fit is available. Run fit_data() first.")
         params = self.result_model.params
@@ -768,7 +936,26 @@ class HydrogenFitting:
         return theta, 1.0 - theta
 
     def compute_decomposition(self, x=None):
-        """Compute Volmer, Heyrovsky, or Tafel partial-current contributions."""
+        """Compute log10 elementary reaction rates for each mechanistic step.
+
+        Parameters
+        ----------
+        x : array_like, optional
+            Potential values (V) at which to evaluate elementary rates.
+            Defaults to ``self.potential``.
+
+        Returns
+        -------
+        dict[str, numpy.ndarray]
+            Dictionary containing ``"x"``, ``"volmer"``, ``"total"``, and
+            model-dependent keys ``"heyrovsky"`` and/or ``"tafel"`` with values
+            reported as ``log10(|rate| + 1e-30)``.
+
+        Raises
+        ------
+        ValueError
+            If :meth:`fit_data` has not been run yet.
+        """
         if self.result_model is None:
             raise ValueError("No fit is available. Run fit_data() first.")
         params = self.result_model.params
@@ -842,7 +1029,38 @@ class HydrogenFitting:
             }
 
     def compute_tafel_slope(self, x=None, use_fitted=True, window_size=10, method="rolling", skip_initial=0):
-        """Compute local Tafel slope in mV decade^-1."""
+        """Compute the local Tafel slope as a function of potential.
+
+        Parameters
+        ----------
+        x : array_like, optional
+            Potential array (V). Defaults to ``self.potential``.
+        use_fitted : bool, default=True
+            If ``True`` and a fitted model exists, compute the slope from the
+            fitted current density; otherwise use experimental ``self.current``.
+        window_size : int, default=10
+            Number of points per sliding window when ``method="rolling"``.
+        method : {"rolling", "gradient"}, default="rolling"
+            ``"rolling"`` performs linear regression of $E$ vs. $\\log_{10}|j|$
+            over a moving window; ``"gradient"`` evaluates numerical
+            derivatives directly.
+        skip_initial : int, default=0
+            Number of leading data points to skip (e.g., near zero
+            overpotential).
+
+        Returns
+        -------
+        numpy.ndarray or tuple[numpy.ndarray, numpy.ndarray]
+            When ``method="rolling"`` succeeds, returns a 2D array of shape
+            ``(M, 2)`` with columns ``[mean_potential_V, tafel_slope_mV_dec]``.
+            Otherwise returns ``(potentials, slopes_mV_dec)`` from numerical
+            differentiation.
+
+        Raises
+        ------
+        ValueError
+            If potential and current arrays have different lengths.
+        """
         x_arr = np.asarray(self.potential if x is None else x, dtype=float)
         if use_fitted and self.result_model is not None:
             current = np.asarray(self.result_model.eval(x=x_arr), dtype=float)

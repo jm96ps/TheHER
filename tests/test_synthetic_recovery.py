@@ -45,6 +45,8 @@ def test_simplified_model_recovers_the_generated_current(tmp_path):
 
     fitter = hydrogen_fitting(
         file_path=str(input_file),
+        current_col=1,
+        potential_col=2,
         area_electrode=1.0,
         temperature=temperature,
         bbv_initial=0.5,

@@ -8,10 +8,10 @@ python-dotenv>=1.0.0
 werkzeug>=3.0.0
 
 # Scientific Computing & Data Processing
-numpy>=1.26.0
-pandas>=2.1.0
-scipy>=1.11.4
-lmfit>=1.2.2
+numpy>=1.24.0
+pandas>=2.0.0
+scipy>=1.11.0
+lmfit>=1.2.0
 matplotlib>=3.8.0
 plotly>=5.16.0
 

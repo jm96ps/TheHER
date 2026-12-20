@@ -5,10 +5,10 @@ PIP=$(PY) -m pip
 
 install:
 	$(PIP) install --upgrade pip
-	$(PIP) install -r requirements.txt
+	$(PIP) install -e ".[web,test]"
 
 test:
-	$(PY) -m pytest -q
+	$(PY) -m pytest -v
 
 run:
-	$(PY) -m webapp.app
+	$(PY) manage.py runserver

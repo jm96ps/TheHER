@@ -47,11 +47,23 @@ staticfiles/
 out_*.png
 *.json
 outputs/*
+Results/
 uploads/*
 !uploads/.gitkeep
 webapp/uploads/*
 !webapp/uploads/.gitkeep
 notes/*.txt
+.ipynb_checkpoints/
+
+# Local research / thesis working files
+Test_Pt/
+Capitulo Aplicacao Pt.*
+*.docx
+
+# JOSS compiled paper artifacts
+paper.pdf
+paper.jats
+paper.crossref
 
 # Operating System & IDE
 .DS_Store

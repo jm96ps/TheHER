@@ -7,9 +7,7 @@ import numpy as np
 
 HERE = os.path.dirname(__file__)
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-FIXTURE = os.path.join(ROOT, "test_fixture.csv")
-if not os.path.exists(FIXTURE):
-    FIXTURE = os.path.join(ROOT, "sample_data", "test_fixture.csv")
+FIXTURE = os.path.join(ROOT, "sample_data", "test_fixture.csv")
 
 
 def test_imports():

@@ -1,136 +1,77 @@
+"""Validate the Volmer-Heyrovsky implementation against Lasia's worked examples.
+
+Currents are computed directly from the model current-density function
+(not from ``compute_decomposition``, which returns log10 rates), and the
+local Tafel slope is evaluated at fixed overpotentials.
+"""
 import os
 import sys
-import numpy as np
-import pandas as pd
+import tempfile
 
-sys.path.insert(0, os.path.dirname(__file__))
+import numpy as np
+from lmfit import Parameters
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from webapp.models.hydrogen import hydrogen_fitting
 
-def test_lasia_example_1():
-    print("Testing Lasia Example 1...")
-    # Create dummy potential data
-    potentials = np.linspace(0, -0.5, 100)
-    currents = np.zeros_like(potentials)  # Dummy currents
-    
-    dummy_file = "dummy_lasia.csv"
-    np.savetxt(dummy_file, np.column_stack((currents, potentials)), delimiter=",")
-    
-    # Set I: k1=1e-9, k-1=1e-11, k2=9e-12, k-2=9e-10
-    fitter = hydrogen_fitting(
-        file_path=dummy_file,
-        area_electrode=1.0,
-        delimiter=',',
-        current_col=1,
-        potential_col=2
-    )
-    
-    # Mock result_model to evaluate functions without fitting
-    class DummyResult:
+ETA_REPORT = (-0.02, -0.05, -0.10, -0.20, -0.30, -0.45)
+
+
+def _make_fitter(potentials):
+    fd, path = tempfile.mkstemp(suffix=".csv")
+    os.close(fd)
+    np.savetxt(path, np.column_stack((np.zeros_like(potentials), potentials)), delimiter=",")
+    try:
+        fitter = hydrogen_fitting(file_path=path, area_electrode=1.0, delimiter=",",
+                                  current_col=1, potential_col=2)
+    finally:
+        os.remove(path)
+    return fitter
+
+
+def run_example(name, k1, k1r, k2, k2r, expected, bbv=0.5, bbh=0.5, n=400):
+    print(f"=== {name}: k1={k1:g}, k-1={k1r:g}, k2={k2:g}, k-2={k2r:g}")
+    eq_ratio = (k1 * k2) / (k1r * k2r)
+    print(f"Equilibrium check k1*k2/(k-1*k-2) = {eq_ratio:.3g} (must be 1 so that eta = E)")
+
+    potentials = np.linspace(0.0, -0.5, n)
+    fitter = _make_fitter(potentials)
+
+    params = Parameters()
+    for pname, val in (("k1", k1), ("k1r", k1r), ("k2", k2), ("k2r", k2r), ("bbv", bbv), ("bbh", bbh)):
+        params.add(pname, value=val)
+
+    class _Result:
         pass
-    
-    from lmfit import Parameters
-    params = Parameters()
-    params.add('k1', value=1e-9)
-    params.add('k1r', value=1e-11)
-    params.add('k2', value=9e-12)
-    params.add('k2r', value=9e-10)
-    params.add('bbv', value=0.5)
-    params.add('bbh', value=0.5)
-    
-    fitter.result_model = DummyResult()
-    fitter.result_model.params = params
-    fitter.model_type = 'HER_simplified_fitting'
-    
-    # Check theta at eta = 0
-    # From Lasia: theta_H is 0.9901 at eta = 0
-    theta_H, _ = fitter.compute_theta(x=[0])
-    print(f"Theta at eta=0 (Set I): {theta_H[0]:.4f} (Expected: ~0.9901)")
-    
-    # Calculate Tafel slope
-    # Since we didn't fit, we need to generate currents from the model.
-    # The model wrapper can be extracted or evaluated directly.
-    decomp = fitter.compute_decomposition(x=potentials)
-    fitter.current = decomp['total']
-    
-    x_tafel, slope_tafel = fitter.compute_tafel_slope(use_fitted=False)
-    if len(slope_tafel) > 0:
-        print(f"Tafel slope at high overpotential: {np.mean(slope_tafel[-10:]):.2f} mV/dec (Expected: ~118)")
-        
-    os.remove(dummy_file)
-    print("Example 1 test complete.\n")
 
-def test_lasia_example_2():
-    print("Testing Lasia Example 2 (Set I)...")
-    potentials = np.linspace(0, -0.5, 100)
-    currents = np.zeros_like(potentials)
-    dummy_file = "dummy_lasia_2.csv"
-    np.savetxt(dummy_file, np.column_stack((currents, potentials)), delimiter=",")
-    
-    fitter = hydrogen_fitting(file_path=dummy_file, area_electrode=1.0, delimiter=',', current_col=1, potential_col=2)
-    
-    class DummyResult: pass
-    from lmfit import Parameters
-    params = Parameters()
-    params.add('k1', value=1e-7)
-    params.add('k1r', value=1e-10)
-    params.add('k2', value=1e-12)
-    params.add('k2r', value=1e-9)
-    params.add('bbv', value=0.5)
-    params.add('bbh', value=0.5)
-    
-    fitter.result_model = DummyResult()
+    fitter.result_model = _Result()
     fitter.result_model.params = params
-    fitter.model_type = 'HER_simplified_fitting'
-    
-    theta_H, _ = fitter.compute_theta(x=[0])
-    print(f"Theta at eta=0 (Set I): {theta_H[0]:.4f} (Expected: close to 1)")
-    
-    decomp = fitter.compute_decomposition(x=potentials)
-    fitter.current = decomp['total']
-    
-    x_tafel, slope_tafel = fitter.compute_tafel_slope(use_fitted=False)
-    if len(slope_tafel) > 0:
-        print(f"Tafel slope at high overpotential: {np.mean(slope_tafel[-10:]):.2f} mV/dec (Expected: ~118)")
-        
-    os.remove(dummy_file)
-    print("Example 2 test complete.\n")
+    fitter.model_type = "Volmer-Heyrovsky"
 
-def test_lasia_example_4():
-    print("Testing Lasia Example 4 (Set I)...")
-    potentials = np.linspace(0, -0.5, 200)
-    currents = np.zeros_like(potentials)
-    dummy_file = "dummy_lasia_4.csv"
-    np.savetxt(dummy_file, np.column_stack((currents, potentials)), delimiter=",")
-    
-    fitter = hydrogen_fitting(file_path=dummy_file, area_electrode=1.0, delimiter=',', current_col=1, potential_col=2)
-    
-    class DummyResult: pass
-    from lmfit import Parameters
-    params = Parameters()
-    params.add('k1', value=1e-4)
-    params.add('k1r', value=1e-1)
-    params.add('k2', value=2e-11)
-    params.add('k2r', value=2e-14)
-    params.add('bbv', value=0.5)
-    params.add('bbh', value=0.5)
-    
-    fitter.result_model = DummyResult()
-    fitter.result_model.params = params
-    fitter.model_type = 'HER_simplified_fitting'
-    
-    decomp = fitter.compute_decomposition(x=potentials)
-    fitter.current = decomp['total']
-    
-    x_tafel, slope_tafel = fitter.compute_tafel_slope(use_fitted=False, window_size=5)
-    if len(slope_tafel) > 0:
-        print(f"Tafel slope at low overpotential: {np.mean(slope_tafel[5:15]):.2f} mV/dec (Expected: ~39)")
-        print(f"Tafel slope at high overpotential: {np.mean(slope_tafel[-10:]):.2f} mV/dec (Expected: ~118)")
-        
-    os.remove(dummy_file)
-    print("Example 4 test complete.\n")
+    theta0, _ = fitter.compute_theta(x=[0.0])
+    line = f"theta_H(eta=0) = {theta0[0]:.4f}"
+    if "theta0" in expected:
+        line += f"  (Lasia: {expected['theta0']})"
+    print(line)
 
-if __name__ == '__main__':
-    test_lasia_example_1()
-    test_lasia_example_2()
-    test_lasia_example_4()
+    current = fitter._volmer_heyrovsky_current_density(potentials, k1, k1r, k2, k2r, bbv, bbh, invalid_scale=1.0)
+    fitter.potential = potentials
+    fitter.current = current
+    x_t, slope = fitter.compute_tafel_slope(use_fitted=False, method="gradient")
+    theta_all, _ = fitter.compute_theta(x=potentials)
+
+    print("  eta (V)   theta_H   b (mV/dec)")
+    for eta in ETA_REPORT:
+        i = int(np.argmin(np.abs(x_t - eta)))
+        print(f"  {eta:7.3f}   {theta_all[i]:.4f}   {slope[i]:8.1f}")
+    print(f"Expected (Lasia): {expected.get('tafel', 'n/a')}\n")
+
+
+if __name__ == "__main__":
+    run_example("Lasia Example 1 (Set I)", 1e-9, 1e-11, 9e-12, 9e-10,
+                {"theta0": "~0.9901", "tafel": "~118 mV/dec at high overpotential"})
+    run_example("Lasia Example 2 (Set I)", 1e-7, 1e-10, 1e-12, 1e-9,
+                {"theta0": "close to 1", "tafel": "~118 mV/dec at high overpotential"})
+    run_example("Lasia Example 4 (Set I)", 1e-4, 1e-1, 2e-11, 2e-14,
+                {"tafel": "~39 mV/dec at low, ~118 mV/dec at high overpotential"})

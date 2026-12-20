@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "theher"
-version = "1.0.0"
+version = "1.4.0"
 description = "Kinetic fitting and analysis framework for the Hydrogen Evolution Reaction (HER)"
 readme = "README.md"
 license = { file = "LICENSE" }

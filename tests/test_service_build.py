@@ -122,3 +122,34 @@ def test_run_fit_volmer_tafel():
     assert details['k3r']['status'] == 'Fitted'
 
 
+def test_polarization_ylabel_reflects_area_usage():
+    fixture = os.path.abspath(
+        os.path.join(os.path.dirname(__file__), '..', 'sample_data', 'test_fixture.csv')
+    )
+
+    # 1. Area provided (including 1.0 cm^2) -> Current Density (mA cm^-2)
+    for area_str in ('0.196', '1.0'):
+        fitter_with_area = fitting_service.build_fitter_from_request({
+            'file_path': fixture,
+            'current_col': '1',
+            'potential_col': '2',
+            'area_electrode': area_str,
+        })
+        assert fitter_with_area.use_area is True
+        ylabel = fitting_service.get_polarization_ylabel(fitter_with_area)
+        assert 'Current Density' in ylabel
+        assert 'cm^{-2}' in ylabel
+
+    # 2. Area omitted or explicitly disabled -> Current (mA)
+    for form in (
+        {'file_path': fixture, 'current_col': '1', 'potential_col': '2'},
+        {'file_path': fixture, 'current_col': '1', 'potential_col': '2', 'area_electrode': '0.196', 'use_area': 'false'},
+    ):
+        fitter_no_area = fitting_service.build_fitter_from_request(form)
+        assert fitter_no_area.use_area is False
+        ylabel = fitting_service.get_polarization_ylabel(fitter_no_area)
+        assert 'Current (' in ylabel
+        assert 'cm^{-2}' not in ylabel
+
+
+

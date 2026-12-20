@@ -149,9 +149,15 @@ def build_fitter_from_request(form, files=None):
     if resolved_file_path is not None:
         resolved_file_path = str(Path(resolved_file_path))
 
+    use_area_raw = _request_value(form, "use_area")
+    if use_area_raw is not None and not as_bool(use_area_raw, True):
+        area_electrode = None
+    else:
+        area_electrode = as_float(_request_value(form, "area_electrode"), None)
+
     params = {
         "file_path": resolved_file_path,
-        "area_electrode": as_float(_request_value(form, "area_electrode"), None),
+        "area_electrode": area_electrode,
         "ohmic_drop": as_float(_request_value(form, "ohmic_drop"), 0.0),
         "ref_correction": as_float(_request_value(form, "ref_correction"), None),
         "ref_potential": as_float(_request_value(form, "ref_potential"), None),
@@ -443,6 +449,15 @@ def run_fit(form, files=None):
     })
 
 
+def get_polarization_ylabel(fitter):
+    """Return the polarization y-axis label based on whether electrode area was used."""
+    use_area = getattr(fitter, 'use_area', None)
+    if use_area is None:
+        area_val = getattr(fitter, 'area_electrode', None)
+        use_area = area_val is not None and area_val > 0
+    return r'Current Density ($\mathrm{mA\ cm^{-2}}$)' if use_area else r'Current ($\mathrm{mA}$)'
+
+
 def _get_plot_bytes(fitter):
     result_model = getattr(fitter, 'result_model', None)
     try:
@@ -452,10 +467,8 @@ def _get_plot_bytes(fitter):
     except Exception:
         fitted = None
 
-    # Eliminate any correction by the area: plot raw Current in mA directly
     scale = 1000.0
-    area_val = getattr(fitter, 'area_electrode', 1.0)
-    ylabel = r'Current Density ($mA \cdot cm^{-2}$)' if area_val != 1.0 else r'Current ($mA$)'
+    ylabel = get_polarization_ylabel(fitter)
 
     y_data = fitter.current * scale
     y_fit = fitted * scale if fitted is not None else None
@@ -597,7 +610,9 @@ def render_plot_data(form, files=None, fitter=None):
     return sanitize_for_json({
         'x': x.tolist(),
         'y_data': y_data.tolist(),
-        'y_fit': y_fit.tolist()
+        'y_fit': y_fit.tolist(),
+        'use_area': bool(getattr(fitter, 'use_area', False)),
+        'y_label': get_polarization_ylabel(fitter),
     })
 
 
@@ -706,8 +721,13 @@ def render_plots_zip(form, files=None):
         z.writestr('fit_metadata.json', _json.dumps(fit_metadata, indent=2, ensure_ascii=False))
 
         # 1. Polarization Curve CSV (with raw residuals)
+        csv_header = (
+            'potential_corrected_V,current_exp_A_cm2,current_fit_A_cm2,residual_raw_A_cm2\n'
+            if getattr(fitter, 'use_area', False)
+            else 'potential_corrected_V,current_exp_A,current_fit_A,residual_raw_A\n'
+        )
         csv_fit = (
-            'potential_corrected_V,current_exp_A,current_fit_A,residual_raw_A\n'
+            csv_header
             + '\n'.join(
                 f"{x_arr[i]},{y_exp_arr[i]},{y_fit_arr[i]},{residuals[i]}"
                 for i in range(len(x_arr))

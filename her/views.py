@@ -255,8 +255,8 @@ def fit_summary(request):
 
             if stderr is None:
                 alerts.append(
-                    f"\u2022 <strong>{name}</strong>: erro padrão indisponível — "
-                    "o parâmetro pode não ser identificado pelos dados."
+                    f"\u2022 <strong>{name}</strong>: standard error unavailable — "
+                    "this parameter may not be identifiable from the current data."
                 )
 
             if val is not None and mn is not None and mx is not None:
@@ -264,13 +264,13 @@ def fit_summary(request):
                     span = float(mx) - float(mn)
                     if span > 0 and abs(float(val) - float(mn)) / span < 0.01:
                         alerts.append(
-                            f"\u2022 <strong>{name}</strong>: valor próximo ao limite inferior ({mn}). "
-                            "Considere ampliar os limites ou verificar os dados."
+                            f"\u2022 <strong>{name}</strong>: value is close to the lower bound ({mn}). "
+                            "Consider widening parameter bounds or inspecting the data."
                         )
                     elif span > 0 and abs(float(val) - float(mx)) / span < 0.01:
                         alerts.append(
-                            f"\u2022 <strong>{name}</strong>: valor próximo ao limite superior ({mx}). "
-                            "Considere ampliar os limites ou verificar os dados."
+                            f"\u2022 <strong>{name}</strong>: value is close to the upper bound ({mx}). "
+                            "Consider widening parameter bounds or inspecting the data."
                         )
                 except (TypeError, ValueError):
                     pass

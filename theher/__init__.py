@@ -2,5 +2,5 @@
 
 from webapp.models.hydrogen import HydrogenFitting, hydrogen_fitting, InvalidModelState
 
-__version__ = "1.0.0"
+__version__ = "1.4.0"
 __all__ = ["HydrogenFitting", "hydrogen_fitting", "InvalidModelState"]
